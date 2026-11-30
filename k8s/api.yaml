@@ -13,6 +13,12 @@ spec:
       labels:
         app: api
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: api
           image: ghcr.io/nemeow0w0/tinyshop-api@sha256:f864e31155aa928fbd72c4d57491770b01fe7aaf36ab9248048003125c817982  # gitleaks:allow
@@ -39,6 +45,11 @@ spec:
             tcpSocket:
               port: 3355
             periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
 ---
 apiVersion: v1
 kind: Service
