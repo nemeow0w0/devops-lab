@@ -30,6 +30,15 @@ spec:
                   key: PG_PASS
           ports:
             - containerPort: 3355
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3355
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 3355
+            periodSeconds: 10
 ---
 apiVersion: v1
 kind: Service
