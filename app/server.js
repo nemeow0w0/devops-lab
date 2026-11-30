@@ -7,7 +7,10 @@ const app = express();
 app.use(express.json());
 
 // Read config
-const pool = new pg.Pool();
+const pool = new pg.Pool({ connectionTimeoutMillis: 3000 });
+pool.on('error', (err) => {
+    console.error('db connection lost', err.message)
+})
 const PORT = process.env.PORT || 3355;
 
 
@@ -33,9 +36,25 @@ app.post("/api/items", async (req, res) => {
     res.status(201).json(rows[0])
 })
 
-await pool.query('CREATE TABLE IF NOT EXISTS items (id serial PRIMARY KEY, name text NOT NULL, price int NOT NULL)');
-
 
 app.listen(PORT, () => {
     console.log(`server run on port ${PORT}`)
 })
+
+
+async function initDb() {
+    while (true) {
+        try {
+            await pool.query('CREATE TABLE IF NOT EXISTS items (id serial PRIMARY KEY, name text NOT NULL, price int NOT NULL)')
+            console.log('db ready')
+            return
+        } catch(err) {
+            console.error('db not ready, retry in 3s:', err.message);
+            await new Promise(r => setTimeout(r, 3000));
+        }
+    }
+
+}
+
+
+initDb()
