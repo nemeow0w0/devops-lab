@@ -255,3 +255,121 @@ I rebuilt everything from an empty folder two times: once with notes, once from 
 - **Real problems happen:** my home IP changed in the middle of a lab. I updated the variable,
   and `apply` changed only one rule (`1 to change`).
 - **A backup you never restored is not a backup.**
+
+## Stage 5: TinyShop on Kubernetes (k3s)
+
+TinyShop (api + Postgres) runs on a one-node Kubernetes cluster (k3s) on my lab VM.
+Docker builds the image (Stage 3). Kubernetes runs it: it restarts, replaces, and
+connects the containers for me. Then I locked it down step by step.
+
+```text
+lab01: Hyper-V VM, Ubuntu 26.04, k3s v1.37.2
+└─ namespace tinyshop (Pod Security: restricted)
+   ├─ api pod ──▶ Service "api" :3355   (open to all pods)
+   └─ db pod  ──▶ Service "db"  :5432   (only pods with app: api)
+                  └─ PVC pgdata 1Gi     (data stays when the pod is replaced)
+```
+
+| File | What it creates |
+| --- | --- |
+| `k8s/namespace.yaml` | Namespace `tinyshop` with Pod Security labels |
+| `k8s/db.yaml` | PVC, Postgres Deployment (`Recreate`), Service `db` |
+| `k8s/api.yaml` | api Deployment (image by digest, probes), Service `api` |
+| `k8s/networkpolicy.yaml` | Default deny, db only from api, api on port 3355 |
+| `k8s/rbac.yaml` | `deployer` account for CI (least privilege) |
+| `k8s/apparmor/tinyshop-db` | My own AppArmor profile for the db (installed on the node) |
+
+### Kubernetes defaults → TinyShop
+
+Kubernetes is open by default. Each line below is something I had to add.
+
+| Kubernetes default | TinyShop |
+| --- | --- |
+| Runs as the image user (can be root) | `runAsNonRoot` with a number user (api 1000, db 70) |
+| No seccomp (Docker has one, Kubernetes does not) | `seccompProfile: RuntimeDefault` |
+| Default Linux capabilities | `drop: ["ALL"]`, `allowPrivilegeEscalation: false` |
+| Writable root filesystem | api: `readOnlyRootFilesystem: true` |
+| No CPU or memory limits | `requests` and `limits` on every container |
+| Every pod can talk to every pod | Default deny. Only api can reach the db. |
+| A service account token in every pod | `automountServiceAccountToken: false` (no token to steal) |
+| Nothing stops unsafe pods | Pod Security `restricted` (enforce, warn, audit) |
+| My kubeconfig is cluster-admin | CI gets `deployer`: deployments get/list/watch/patch only |
+
+Other choices:
+
+- **Image by digest:** the api image is pinned with `@sha256:...`, so it can't change under me.
+- **Password in a Secret:** the YAML files only point to the Secret. The password is not in Git.
+- **db uses `Recreate`:** two Postgres pods on one disk would break the data. The old pod
+  stops before the new one starts.
+- **Liveness does not check the db:** if the db is down, restarting the api does not help.
+
+### A real bug: AppArmor blocked Postgres
+
+- **Symptom:** Postgres hung. `gosu` used 100% CPU and clients were stuck in "authentication".
+- **Found it:** `dmesg` showed AppArmor `DENIED` for signals (`urg`, `term`) between Postgres
+  processes in the same pod.
+- **Cause:** on my setup (Ubuntu 26.04 + k3s), pod processes get the label
+  `cri-containerd.apparmor.d//&unconfined`. The default profile only allows signals from
+  `peer=cri-containerd.apparmor.d`, so the rule does not match.
+- **Quick fix:** `Unconfined`. It worked, but it turns AppArmor off, and Pod Security
+  `restricted` rejects it.
+- **Real fix:** my own profile `tinyshop-db`: a copy of the default profile plus rules for
+  `peer=tinyshop-db//&unconfined`. Check: `/proc/1/attr/current` in the db pod shows
+  `tinyshop-db//&unconfined (enforce)`, and there are 0 `DENIED` lines.
+
+### Usage
+
+```bash
+# On lab01: install k3s (pinned version; read the script before running it)
+curl -sfL https://get.k3s.io -o k3s-install.sh
+less k3s-install.sh
+INSTALL_K3S_VERSION='v1.37.2+k3s1' sh k3s-install.sh --disable traefik
+# kubeconfig is cluster-admin: ~/.kube/config with chmod 600. Never share or commit it.
+
+# AppArmor profile for the db (on every node)
+sudo cp k8s/apparmor/tinyshop-db /etc/apparmor.d/tinyshop-db
+sudo apparmor_parser -r /etc/apparmor.d/tinyshop-db
+
+# Namespace first, then the Secret (the password is made here and never printed)
+kubectl apply -f k8s/namespace.yaml
+kubectl create secret generic tinyshop-db -n tinyshop --from-literal=PG_PASS="$(openssl rand -base64 24)"
+
+kubectl apply -f k8s/
+kubectl get pods -n tinyshop          # expect: api 1/1, db 1/1
+kubectl exec deploy/db -n tinyshop -- wget -qO- http://api:3355/api/items
+```
+
+### Tests I ran
+
+| Test | Expected | Result |
+| --- | --- | --- |
+| Delete the db pod | New pod, same data (PVC) | ✅ |
+| Stop the db (`scale --replicas=0`) | api goes `0/1` (readiness), no restart, back to `1/1` later | ✅ |
+| Deploy a broken image | Old pod keeps serving, then `rollout undo` | ✅ |
+| Use more memory than the limit | `OOMKilled`, exit code 137 | ✅ |
+| Inside api: `/proc/1/status` | CapBnd `a80425fb` → `0`, NoNewPrivs `0` → `1`, Seccomp `0` → `2` | ✅ |
+| Run a plain `nginx` pod in `tinyshop` | Forbidden by Pod Security (lists the missing settings) | ✅ |
+| Pod in `default` → db:5432 | Before: `accepting connections`. After: `no response` | ✅ |
+| api → db | Still works (2 rows) | ✅ |
+| Token folder in api and db pods | `No such file or directory` | ✅ |
+| `deployer`: patch deployments in `tinyshop` | yes | ✅ |
+| `deployer`: read secrets, delete, other namespace, create pods | no / Forbidden | ✅ |
+| AppArmor in the db pod | `tinyshop-db (enforce)`, 0 `DENIED` | ✅ |
+
+### What I Learned
+
+- **Service = a stable name:** pods get new names and IPs. The api finds the db by the
+  Service name `db`, not by IP.
+- **Data lives in the PVC, not in the pod:** I deleted the db pod, and the new pod had the
+  same rows.
+- **readiness vs liveness:** readiness = stop sending traffic. liveness = restart. A rolling
+  update is safe because the old pod runs until the new one is ready.
+- **Git is the source of truth:** after `rollout undo`, Git and the cluster were different.
+  `kubectl diff` shows it (like `terraform plan`). I fix Git too, not only the cluster.
+- **Write what Kubernetes stores:** `cpu: 1000m` is stored as `"1"`, and `port` gets
+  `protocol: TCP`. If I don't, every apply says `configured`, and real changes hide in the noise.
+- **NetworkPolicy only opens doors:** default deny closes everything. Each policy adds one
+  allow. `from` and `ports` under one `-` means AND.
+- **Least privilege again:** start with nothing. The Forbidden error tells me the verb,
+  resource, and API group. I add only what is missing, like IAM in Stage 4.
+- **A workaround that turns security off is a TODO, not a fix.**
