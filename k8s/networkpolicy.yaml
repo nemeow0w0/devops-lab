@@ -27,6 +27,7 @@ spec:
 
       ports:
         - port: 5432
+          protocol: TCP
 ---
 
 # api รับทุกคนที่ port 3355
@@ -43,3 +44,4 @@ spec:
   ingress:
     - ports:
         - port: 3355
+          protocol: TCP
