@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: api
-          image: ghcr.io/nemeow0w0/tinyshop-api@sha256:89e95cd4fb5f8caf283b025e367fa4cae8d2e0eb47ae84b8677bc3f0b5c22e06  # gitleaks:allow
+          image: ghcr.io/nemeow0w0/tinyshop-api@sha256:f864e31155aa928fbd72c4d57491770b01fe7aaf36ab9248048003125c817982  # gitleaks:allow
           env:
             - name: PGHOST
               value: db
