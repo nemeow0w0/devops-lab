@@ -39,7 +39,7 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-        # TEMP: AppArmor on Ubuntu 26.04 + k3s blocks signals inside the pod.
+                # Own profile (k8s/apparmor/tinyshop-db): fixes signals on Ubuntu 26.04 + k3s.
         appArmorProfile:
           type: Localhost
           localhostProfile: tinyshop-db
