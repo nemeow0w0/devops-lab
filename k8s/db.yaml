@@ -33,6 +33,7 @@ spec:
         app: db  # ติดป้ายนี้ให้ทุก pod ที่สร้างจากแบบพิมพ์นี้
     spec:
 
+      automountServiceAccountToken: false
       securityContext:
         runAsUser: 70
         runAsGroup: 70

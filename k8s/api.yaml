@@ -13,6 +13,7 @@ spec:
       labels:
         app: api
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
