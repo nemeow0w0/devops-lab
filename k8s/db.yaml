@@ -39,7 +39,7 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-          # TEMP: AppArmor on Ubuntu 26.04 + k3s blocks signals inside the pod.
+        # TEMP: AppArmor on Ubuntu 26.04 + k3s blocks signals inside the pod.
         appArmorProfile:
           type: Localhost
           localhostProfile: tinyshop-db
@@ -62,7 +62,7 @@ spec:
               cpu: 100m
               memory: 128Mi
             limits:
-              cpu: 1000m
+              cpu: "1"
               memory: 512Mi
           volumeMounts:
             - name: pgdata
