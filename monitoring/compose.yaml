@@ -27,6 +27,15 @@ services:
       - grafana-data:/var/lib/grafana  
       - ./grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
       - ./dashboards:/etc/grafana/dashboards:ro
+      
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - /home/lab01/secrets/discord-webhook:/etc/alertmanager/discord-webhook:ro
+
 
 volumes:
   promdata:
