@@ -7,7 +7,10 @@ services:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - promdata:/prometheus
       - ./alerts.yml:/etc/prometheus/alerts.yml:ro
-
+    command: 
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.external-url=http://localhost:9090
   node-exporter:
     image: prom/node-exporter:v1.12.1
     command:
