@@ -8,4 +8,5 @@ USER 1000
 ENV PORT=3000
 EXPOSE 3000
 
+ENTRYPOINT ["/sbin/tini", "--"]
 CMD [ "node","app.js" ]
