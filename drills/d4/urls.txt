@@ -1,0 +1,5 @@
+# D4 test list: one URL per line
+# blank lines and lines starting with # must be skipped
+https://example.com
+
+http://127.0.0.1:9/
