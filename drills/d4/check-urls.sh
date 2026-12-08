@@ -12,13 +12,27 @@ if [ ! -f "$file" ]; then
     exit 2
 fi
 
+total=0
+ok=0 
+
 while IFS= read -r line; do
     [ -z "$line" ] && continue
     [[ $line == "#"* ]] && continue
-    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$line")
+    total=$((total + 1))
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$line") || true
     if [ "$code" -ge 200 ] && [ "$code" -lt 400 ]; then
         echo "OK $code $line"
+        ok=$((ok + 1))
     else
         echo "FAIL $code $line"
     fi
-    done < "$file"
+done < "$file"
+
+
+echo "$ok/$total ok"
+
+if [[ "$ok" -eq "$total" ]]; then
+    exit 0
+else
+    exit 1
+fi
